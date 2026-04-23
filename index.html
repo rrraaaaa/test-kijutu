@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>試験対策・穴埋め版</title>
+    <style>
+        body { font-family: sans-serif; background: #f0f2f5; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); width: 100%; max-width: 800px; margin-bottom: 20px; box-sizing: border-box; }
+        .hidden { display: none; }
+        
+        /* 穴埋め入力欄のスタイル */
+        .fill-in-input {
+            border: none;
+            border-bottom: 2px solid #007bff;
+            font-size: 1.1rem;
+            text-align: center;
+            width: 120px;
+            margin: 0 5px;
+            outline: none;
+            background: #fffbe6;
+        }
+        
+        .q-container { border-bottom: 2px solid #eee; padding: 25px 0; line-height: 2; }
+        .result-msg { font-weight: bold; margin-left: 10px; }
+        .correct { color: #28a745; }
+        .wrong { color: #dc3545; }
+        
+        .ans-show { color: #28a745; font-weight: bold; font-size: 0.9rem; margin-left: 5px; }
+        .explanation { margin-top: 10px; padding: 10px; background: #e7f3ff; border-radius: 4px; font-size: 0.9rem; }
+
+        button { cursor: pointer; padding: 15px; border: none; border-radius: 10px; background: #007bff; color: white; font-size: 1.1rem; width: 100%; font-weight: bold; margin-top: 10px; }
+        .add-btn { background: #28a745; }
+        .sub-btn { background: #6c757d; }
+        textarea, input[type="text"] { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+    <div id="setup-view" class="card">
+        <h2>試験対策：穴埋め問題</h2>
+        <button onclick="startExam()">試験開始</button>
+        <button class="sub-btn" onclick="switchView('edit-view')">問題を追加・管理</button>
+    </div>
+
+    <div id="exam-view" class="card hidden">
+        <div id="questions-list"></div>
+        <button id="submit-btn" onclick="gradeExam()">採点する</button>
+        <button id="back-btn" class="sub-btn hidden" onclick="switchView('setup-view')">トップに戻る</button>
+    </div>
+
+    <div id="edit-view" class="card hidden">
+        <h2>穴埋め問題の登録</h2>
+        <p style="font-size: 0.8rem; color: #666;">※ 穴埋めにしたい部分を <b>[ ]</b> で囲んでください。<br>例：日本の首都は [東京] です。</p>
+        <textarea id="input-text" rows="4" placeholder="例：徳川家康が [江戸] 幕府を開いたのは [1603] 年である。"></textarea>
+        <textarea id="input-note" placeholder="解説（任意）"></textarea>
+        <button class="add-btn" onclick="addQuestion()">登録</button>
+        <button class="sub-btn" onclick="switchView('setup-view')">戻る</button>
+        <hr>
+        <ul id="q-list"></ul>
+    </div>
+
+    <script>
+        let questions = JSON.parse(localStorage.getItem('myFillInQuiz')) || [];
+
+        function switchView(id) {
+            document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            if(id === 'edit-view') renderList();
+        }
+
+        function addQuestion() {
+            const text = document.getElementById('input-text').value;
+            const note = document.getElementById('input-note').value;
+            if(!text.includes('[') || !text.includes(']')) return alert("穴埋め箇所 [ ] がありません");
+
+            questions.push({text, note});
+            localStorage.setItem('myFillInQuiz', JSON.stringify(questions));
+            document.getElementById('input-text').value = "";
+            document.getElementById('input-note').value = "";
+            renderList();
+            alert("登録しました");
+        }
+
+        function renderList() {
+            const list = document.getElementById('q-list');
+            list.innerHTML = questions.map((q, i) => `
+                <li style="margin-bottom:10px;">${q.text.substring(0,30)}... 
+                <button style="width:auto; padding:2px 5px;" onclick="deleteQ(${i})">削除</button></li>
+            `).join('');
+        }
+
+        function deleteQ(i) {
+            if(confirm("削除しますか？")) {
+                questions.splice(i, 1);
+                localStorage.setItem('myFillInQuiz', JSON.stringify(questions));
+                renderList();
+            }
+        }
+
+        function startExam() {
+            if(questions.length === 0) return alert("問題がありません");
+            const listArea = document.getElementById('questions-list');
+            listArea.innerHTML = '';
+            
+            questions.forEach((qData, qIdx) => {
+                let count = 0;
+                // [ ] の部分を input タグに置き換える正規表現
+                const formattedText = qData.text.replace(/\[(.*?)\]/g, (match, p1) => {
+                    const html = `<input type="text" class="fill-in-input" data-ans="${p1}" id="q-${qIdx}-${count}">`;
+                    count++;
+                    return html;
+                });
+
+                listArea.innerHTML += `
+                    <div class="q-container">
+                        <strong>問 ${qIdx+1}.</strong> ${formattedText}
+                        <div id="res-msg-${qIdx}" class="result-msg"></div>
+                        <div id="note-${qIdx}" class="explanation hidden"><strong>解説:</strong> ${qData.note || 'なし'}</div>
+                    </div>
+                `;
+            });
+            switchView('exam-view');
+            document.getElementById('submit-btn').classList.remove('hidden');
+            document.getElementById('back-btn').classList.add('hidden');
+        }
+
+        function gradeExam() {
+            questions.forEach((qData, qIdx) => {
+                const inputs = document.querySelectorAll(`[id^="q-${qIdx}-"]`);
+                let allCorrect = true;
+
+                inputs.forEach(input => {
+                    const userAns = input.value.trim();
+                    const correctAns = input.getAttribute('data-ans');
+                    
+                    if(userAns === correctAns) {
+                        input.style.borderBottom = "2px solid #28a745";
+                        input.style.backgroundColor = "#d4edda";
+                    } else {
+                        input.style.borderBottom = "2px solid #dc3545";
+                        input.style.backgroundColor = "#f8d7da";
+                        allCorrect = false;
+                        // 正解を横に表示
+                        const span = document.createElement('span');
+                        span.className = 'ans-show';
+                        span.innerText = `(正解: ${correctAns})`;
+                        input.after(span);
+                    }
+                    input.disabled = true; // 入力不可にする
+                });
+
+                document.getElementById(`res-msg-${qIdx}`).innerHTML = allCorrect ? 
+                    '<span class="correct">⭕ 正解！</span>' : '<span class="wrong">❌ 不正解</span>';
+                document.getElementById(`note-${qIdx}`).classList.remove('hidden');
+            });
+
+            document.getElementById('submit-btn').classList.add('hidden');
+            document.getElementById('back-btn').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
